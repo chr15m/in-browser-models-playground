@@ -1,0 +1,911 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+  <meta http-equiv="Pragma" content="no-cache">
+  <meta http-equiv="Expires" content="0">
+  <title>Speech Recognition Demo - Whistle (WASM)</title>
+  <style>
+    body {
+      font-family: sans-serif;
+      margin: 24px;
+      background: #181818;
+      color: #eee;
+    }
+    h1 {
+      margin-top: 0;
+      font-size: 1.5rem;
+    }
+    #status {
+      font-family: monospace;
+      margin-bottom: 16px;
+      color: #aaa;
+    }
+    #config-panel {
+      margin-bottom: 16px;
+      padding: 12px;
+      background: #202020;
+      border: 1px solid #333;
+      border-radius: 6px;
+      max-width: 650px;
+      font-size: 0.9rem;
+    }
+    #config-panel details summary {
+      cursor: pointer;
+      font-weight: bold;
+      color: #90caf9;
+      margin-bottom: 8px;
+    }
+    .input-row {
+      display: flex;
+      flex-direction: column;
+      margin-bottom: 8px;
+    }
+    .input-row label {
+      font-size: 0.8rem;
+      color: #aaa;
+      margin-bottom: 2px;
+    }
+    .input-row input, .input-row select, .input-row textarea {
+      padding: 6px;
+      background: #121212;
+      border: 1px solid #444;
+      color: #eee;
+      border-radius: 4px;
+      font-family: monospace;
+      font-size: 0.85rem;
+    }
+    #controls {
+      margin-bottom: 20px;
+    }
+    button {
+      padding: 8px 16px;
+      font-size: 1rem;
+      margin-right: 8px;
+      margin-bottom: 6px;
+      background: #333;
+      color: #fff;
+      border: 1px solid #555;
+      border-radius: 4px;
+      cursor: pointer;
+    }
+    button:hover:not(:disabled) {
+      background: #444;
+    }
+    button:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+    .meter-container {
+      margin: 14px 0;
+      max-width: 650px;
+    }
+    .meter-bar {
+      width: 100%;
+      height: 12px;
+      background: #2a2a2a;
+      border-radius: 4px;
+      overflow: hidden;
+      border: 1px solid #444;
+    }
+    .meter-fill {
+      height: 100%;
+      width: 0%;
+      background: #22c55e;
+      transition: width 0.05s linear;
+    }
+    .result-box {
+      margin-top: 20px;
+      padding: 16px;
+      background: #242424;
+      border: 1px solid #333;
+      border-radius: 6px;
+      max-width: 650px;
+    }
+    .checkbox-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 1.1rem;
+      margin-bottom: 12px;
+    }
+    .checkbox-row input[type="checkbox"] {
+      width: 22px;
+      height: 22px;
+      cursor: pointer;
+    }
+    #transcript-history {
+      max-height: 140px;
+      overflow-y: auto;
+      font-family: monospace;
+      background: #121212;
+      padding: 8px 10px;
+      border-radius: 4px;
+      border: 1px solid #2e2e2e;
+      margin-bottom: 8px;
+    }
+    .transcript-entry {
+      padding: 3px 0;
+      border-bottom: 1px solid #1f1f1f;
+      color: #b0bec5;
+      font-size: 0.85rem;
+    }
+    #live-interim {
+      font-family: monospace;
+      padding: 8px;
+      background: #141b14;
+      border: 1px dashed #2e7d32;
+      border-radius: 4px;
+      min-height: 28px;
+      color: #76ff03;
+      word-break: break-word;
+      font-size: 0.95rem;
+    }
+    .stats-row {
+      margin-top: 10px;
+      font-family: monospace;
+      font-size: 0.85rem;
+      color: #9e9e9e;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 16px;
+    }
+    #words-container {
+      margin-top: 8px;
+      max-height: 120px;
+      overflow-y: auto;
+      font-family: monospace;
+      font-size: 0.8rem;
+      background: #141414;
+      border: 1px solid #282828;
+      border-radius: 4px;
+      padding: 6px 8px;
+      color: #81d4fa;
+    }
+    #raw-json {
+      margin-top: 8px;
+      max-height: 140px;
+      overflow-y: auto;
+      font-family: monospace;
+      font-size: 0.75rem;
+      background: #0d1117;
+      border: 1px solid #30363d;
+      border-radius: 4px;
+      padding: 6px 8px;
+      color: #58a6ff;
+      white-space: pre-wrap;
+      word-break: break-all;
+    }
+    #log-container {
+      margin-top: 20px;
+      max-width: 700px;
+    }
+    #log-container h3 {
+      margin: 0 0 6px 0;
+      font-size: 1rem;
+    }
+    #log {
+      font-family: monospace;
+      font-size: 0.85rem;
+      background: #101010;
+      border: 1px solid #333;
+      border-radius: 4px;
+      padding: 10px;
+      height: 180px;
+      overflow-y: auto;
+      color: #cfd8dc;
+      white-space: pre-wrap;
+    }
+  </style>
+</head>
+<body>
+  <h1>Speech Recognition Demo - Whistle (WASM)</h1>
+  <div id="status">Status: Waiting to load Whistle model...</div>
+
+  <div id="config-panel">
+    <details>
+      <summary>Model &amp; Engine Settings</summary>
+      <div class="input-row">
+        <label for="cfg-js-url">needle.js URL:</label>
+        <input type="text" id="cfg-js-url"
+          value="../vendor/needle/needle.js">
+      </div>
+      <div class="input-row">
+        <label for="cfg-wasm-url">needle.wasm URL:</label>
+        <input type="text" id="cfg-wasm-url"
+          value="../vendor/needle/needle.wasm">
+      </div>
+      <div class="input-row">
+        <label for="cfg-cact-url">whistle.cact Model URL (~16.9 MB):</label>
+        <input type="text" id="cfg-cact-url"
+          value="../vendor/needle/whistle.cact">
+      </div>
+      <div class="input-row">
+        <label for="cfg-language">Language:</label>
+        <select id="cfg-language">
+          <option value="">Auto-detect</option>
+          <option value="en" selected>English (en)</option>
+          <option value="de">German (de)</option>
+          <option value="fr">French (fr)</option>
+          <option value="es">Spanish (es)</option>
+          <option value="it">Italian (it)</option>
+          <option value="nl">Dutch (nl)</option>
+          <option value="pl">Polish (pl)</option>
+        </select>
+      </div>
+      <div class="input-row">
+        <label for="cfg-keywords">Keywords (one per line, for biasing):</label>
+        <textarea id="cfg-keywords" rows="3">hi bot
+hello bot
+Winston</textarea>
+      </div>
+    </details>
+  </div>
+
+  <div id="controls">
+    <button id="btn-load">Load Whistle Model</button>
+    <button id="btn-start" disabled>Start Listening</button>
+    <button id="btn-stop" disabled>Stop</button>
+    <button id="btn-reset">Reset State</button>
+    <button id="btn-test-mic">Test Microphone</button>
+  </div>
+
+  <div class="meter-container">
+    <div style="font-size: 0.9rem; margin-bottom: 4px;">
+      Audio Energy (RMS): <span id="meter-val">0.0000</span>
+      <span id="speech-state" style="margin-left: 12px; font-weight: bold; color: #888;">
+        IDLE
+      </span>
+    </div>
+    <div class="meter-bar">
+      <div id="meter-fill" class="meter-fill"></div>
+    </div>
+  </div>
+
+  <div class="result-box">
+    <div style="display: flex; gap: 20px; flex-wrap: wrap;">
+      <label class="checkbox-row">
+        <input type="checkbox" id="chk-hi-bot" disabled>
+        <span>&quot;Hi bot&quot; detected</span>
+      </label>
+      <label class="checkbox-row">
+        <input type="checkbox" id="chk-winston" disabled>
+        <span>&quot;Winston&quot; detected</span>
+      </label>
+    </div>
+
+    <div style="font-size: 0.9rem; color: #888; margin-bottom: 4px;">
+      Finalized Transcript History:
+    </div>
+    <div id="transcript-history">
+      <div style="color: #666;">(Waiting for completed sentences...)</div>
+    </div>
+
+    <div style="font-size: 0.9rem; color: #888; margin-bottom: 4px; margin-top: 8px;">
+      Live Non-Final Partial Read (~1s interval):
+    </div>
+    <div id="live-interim">(silent)</div>
+
+    <div class="stats-row">
+      <span id="stat-lang">Language: -</span>
+      <span id="stat-ttft">TTFT: -</span>
+      <span id="stat-tps">Speed: -</span>
+      <span id="stat-duration">Duration: -</span>
+    </div>
+
+    <div style="font-size: 0.8rem; color: #888; margin-top: 10px; margin-bottom: 2px;">
+      Word Timestamps (Latest Inference):
+    </div>
+    <div id="words-container">(no words yet)</div>
+
+    <div style="font-size: 0.8rem; color: #888; margin-top: 10px; margin-bottom: 2px;">
+      Raw Returned Whistle JSON:
+    </div>
+    <div id="raw-json">{}</div>
+  </div>
+
+  <div id="log-container">
+    <h3>Diagnostics &amp; Event Log:</h3>
+    <div id="log"></div>
+  </div>
+
+  <script>
+    const statusEl = document.getElementById('status');
+    const transcriptHistoryEl = document.getElementById('transcript-history');
+    const liveInterimEl = document.getElementById('live-interim');
+    const chkHiBot = document.getElementById('chk-hi-bot');
+    const chkWinston = document.getElementById('chk-winston');
+    const btnLoad = document.getElementById('btn-load');
+    const btnStart = document.getElementById('btn-start');
+    const btnStop = document.getElementById('btn-stop');
+    const btnReset = document.getElementById('btn-reset');
+    const btnTestMic = document.getElementById('btn-test-mic');
+    const logEl = document.getElementById('log');
+
+    const meterFill = document.getElementById('meter-fill');
+    const meterVal = document.getElementById('meter-val');
+    const speechStateEl = document.getElementById('speech-state');
+
+    const cfgJsUrl = document.getElementById('cfg-js-url');
+    const cfgWasmUrl = document.getElementById('cfg-wasm-url');
+    const cfgCactUrl = document.getElementById('cfg-cact-url');
+    const cfgLanguage = document.getElementById('cfg-language');
+    const cfgKeywords = document.getElementById('cfg-keywords');
+
+    const statLang = document.getElementById('stat-lang');
+    const statTtft = document.getElementById('stat-ttft');
+    const statTps = document.getElementById('stat-tps');
+    const statDuration = document.getElementById('stat-duration');
+    const wordsContainer = document.getElementById('words-container');
+    const rawJsonEl = document.getElementById('raw-json');
+
+    const RMS_THRESHOLD = 0.05;
+    const SILENCE_LIMIT_MS = 850;
+    const MIN_ACTIVE_SPEECH_MS = 120;
+    const SUSPICIOUS_RMS_THRESHOLD = 0.06;
+    const SUSPICIOUS_PHRASES = ['thank you', 'bye', 'thanks for watching'];
+
+    let needle = null;
+    let isModelLoaded = false;
+    let isListening = false;
+    let isSpeaking = false;
+    let lastVoiceTime = 0;
+
+    let audioContext = null;
+    let mediaStream = null;
+    let scriptProcessor = null;
+
+    let utteranceChunks = [];
+    let activeSpeechMs = 0;
+    let utterancePeakRms = 0;
+    let liveProcessTimer = null;
+    let isTranscribing = false;
+
+    function logEvent(msg, data) {
+      const time = new Date().toISOString().substring(11, 19);
+      const detail = data !== undefined ? ' ' + JSON.stringify(data) : '';
+      const line = `[${time}] ${msg}${detail}`;
+      console.log(line);
+      logEl.textContent += line + '\n';
+      logEl.scrollTop = logEl.scrollHeight;
+    }
+
+    logEvent('Page loaded [v3-rms0.05]', {
+      userAgent: navigator.userAgent,
+      hasMediaDevices: !!navigator.mediaDevices,
+      hasAudioContext: !!(window.AudioContext || window.webkitAudioContext)
+    });
+
+    // Resample mono float PCM to 16 kHz using linear interpolation
+    function resampleTo16k(inputData, inputSampleRate) {
+      if (inputSampleRate === 16000) {
+        return inputData;
+      }
+      const ratio = inputSampleRate / 16000;
+      const newLength = Math.round(inputData.length / ratio);
+      const result = new Float32Array(newLength);
+      for (let i = 0; i < newLength; i++) {
+        const srcIndex = i * ratio;
+        const baseIndex = Math.floor(srcIndex);
+        const frac = srcIndex - baseIndex;
+        const nextIndex = Math.min(baseIndex + 1, inputData.length - 1);
+        result[i] = inputData[baseIndex] * (1 - frac) +
+                    inputData[nextIndex] * frac;
+      }
+      return result;
+    }
+
+    // Dynamic loader for Emscripten needle.js module
+    async function loadNeedleModule(jsUrl, wasmUrl) {
+      logEvent('Loading needle runtime script:', jsUrl);
+      const importUrl = (jsUrl.startsWith('http://') ||
+                         jsUrl.startsWith('https://') ||
+                         jsUrl.startsWith('/') ||
+                         jsUrl.startsWith('./'))
+        ? jsUrl
+        : './' + jsUrl;
+
+      function findFactory(scope) {
+        if (!scope) return null;
+        const candidates = ['createNeedle', 'needle', 'Needle', 'Module'];
+        for (const name of candidates) {
+          if (typeof scope[name] === 'function') return scope[name];
+        }
+        if (typeof scope.default === 'function') return scope.default;
+        if (typeof scope === 'function') return scope;
+        return null;
+      }
+
+      let createNeedleFn = null;
+      try {
+        const mod = await import(importUrl);
+        logEvent('ES import completed, keys:', Object.keys(mod));
+        createNeedleFn = findFactory(mod) || findFactory(window);
+      } catch (err) {
+        logEvent('ES import failed:', { message: err.message });
+      }
+
+      if (typeof createNeedleFn !== 'function') {
+        logEvent('Factory not found via ES import, loading via script tag:', jsUrl);
+        createNeedleFn = await new Promise((resolve, reject) => {
+          const script = document.createElement('script');
+          script.src = jsUrl;
+          script.onload = () => {
+            const fn = findFactory(window);
+            if (fn) {
+              resolve(fn);
+            } else {
+              reject(new Error('Needle loader function not found on window. Window keys: ' +
+                Object.keys(window).filter(k => /needle|module/i.test(k)).join(',')));
+            }
+          };
+          script.onerror = () => reject(new Error('Failed to load script tag: ' + jsUrl));
+          document.head.appendChild(script);
+        });
+      }
+
+      logEvent('Instantiating Needle WebAssembly module with wasmUrl:', wasmUrl);
+      const instance = await createNeedleFn({
+        locateFile: (path) => {
+          if (path.endsWith('needle.wasm')) {
+            return wasmUrl;
+          }
+          return path;
+        }
+      });
+      return instance;
+    }
+
+    async function loadModelWeights() {
+      const cactUrl = cfgCactUrl.value.trim();
+      const jsUrl = cfgJsUrl.value.trim();
+      const wasmUrl = cfgWasmUrl.value.trim();
+
+      statusEl.textContent = 'Status: Initializing WASM engine...';
+      btnLoad.disabled = true;
+
+      try {
+        if (!needle) {
+          needle = await loadNeedleModule(jsUrl, wasmUrl);
+          logEvent('Needle WASM runtime initialized');
+        }
+
+        statusEl.textContent = 'Status: Fetching model weights (~16.9 MB)...';
+        logEvent('Fetching Whistle model weights from:', cactUrl);
+        const resp = await fetch(cactUrl);
+        if (!resp.ok) {
+          throw new Error(`Failed to fetch model (${resp.status} ${resp.statusText})`);
+        }
+
+        const buffer = await resp.arrayBuffer();
+        const bytes = new Uint8Array(buffer);
+        logEvent('Model weights downloaded, size in bytes:', bytes.length);
+
+        statusEl.textContent = 'Status: Loading weights into engine memory...';
+        const ptr = needle._malloc(bytes.length);
+        needle.HEAPU8.set(bytes, ptr);
+
+        const loadResult = needle._needle_load(ptr, BigInt(bytes.length));
+        needle._free(ptr);
+
+        if (loadResult < 0) {
+          const errPtr = needle._needle_last_error();
+          const errMsg = errPtr ? needle.UTF8ToString(errPtr) : 'unknown error';
+          throw new Error('needle_load failed: ' + errMsg);
+        }
+
+        isModelLoaded = true;
+        statusEl.textContent = 'Status: Whistle model loaded and ready!';
+        logEvent('Whistle model loaded successfully');
+        btnStart.disabled = false;
+        btnLoad.textContent = 'Model Loaded';
+      } catch (err) {
+        logEvent('Model load error:', { message: err.message });
+        statusEl.textContent = 'Status: Load failed: ' + err.message;
+        btnLoad.disabled = false;
+      }
+    }
+
+    function transcribeAudio(pcmFloat32, language = null, keywords = null) {
+      if (!needle || !isModelLoaded) {
+        throw new Error('Model is not loaded');
+      }
+
+      const samples = pcmFloat32.length;
+      const pcmBytes = samples * 4;
+      const pcmPtr = needle._malloc(pcmBytes);
+
+      // Copy Float32 samples into WASM heap memory via Uint8Array view
+      const pcmByteView = new Uint8Array(
+        pcmFloat32.buffer,
+        pcmFloat32.byteOffset,
+        pcmFloat32.byteLength
+      );
+      needle.HEAPU8.set(pcmByteView, pcmPtr);
+
+      const outCapacity = 65536;
+      const outPtr = needle._malloc(outCapacity);
+
+      let langPtr = 0;
+      if (language) {
+        const langBytes = new TextEncoder().encode(language + '\0');
+        langPtr = needle._malloc(langBytes.length);
+        needle.HEAPU8.set(langBytes, langPtr);
+      }
+
+      let kwPtr = 0;
+      if (keywords) {
+        const kwBytes = new TextEncoder().encode(keywords + '\0');
+        kwPtr = needle._malloc(kwBytes.length);
+        needle.HEAPU8.set(kwBytes, kwPtr);
+      }
+
+      try {
+        const tokenCount = needle._needle_transcribe(
+          pcmPtr,
+          samples,
+          langPtr,
+          kwPtr,
+          1, // request word timestamps
+          outPtr,
+          outCapacity
+        );
+
+        if (tokenCount < 0) {
+          const errPtr = needle._needle_last_error();
+          const err = errPtr ? needle.UTF8ToString(errPtr) : 'unknown error';
+          throw new Error(`Transcription failed: ${err}`);
+        }
+
+        const jsonString = needle.UTF8ToString(outPtr);
+        return JSON.parse(jsonString);
+      } finally {
+        needle._free(pcmPtr);
+        needle._free(outPtr);
+        if (langPtr) needle._free(langPtr);
+        if (kwPtr) needle._free(kwPtr);
+      }
+    }
+
+    function computeRMS(buffer) {
+      let sum = 0;
+      for (let i = 0; i < buffer.length; i++) {
+        sum += buffer[i] * buffer[i];
+      }
+      return Math.sqrt(sum / buffer.length);
+    }
+
+    function playBeep() {
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        const ctx = new AudioCtx();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(880, ctx.currentTime);
+        gain.gain.setValueAtTime(0.25, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.15);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start();
+        osc.stop(ctx.currentTime + 0.15);
+      } catch (err) {
+        logEvent('Error playing beep', { error: err.message });
+      }
+    }
+
+    function appendTranscriptHistory(text) {
+      if (transcriptHistoryEl.children.length === 1 &&
+          transcriptHistoryEl.children[0].textContent.includes('Waiting')) {
+        transcriptHistoryEl.innerHTML = '';
+      }
+      const entry = document.createElement('div');
+      entry.className = 'transcript-entry';
+      const time = new Date().toLocaleTimeString();
+      entry.textContent = `[${time}] ${text}`;
+      transcriptHistoryEl.appendChild(entry);
+      transcriptHistoryEl.scrollTop = transcriptHistoryEl.scrollHeight;
+    }
+
+    function flattenChunks(chunks) {
+      let totalLength = 0;
+      for (let i = 0; i < chunks.length; i++) {
+        totalLength += chunks[i].length;
+      }
+      const flat = new Float32Array(totalLength);
+      let offset = 0;
+      for (let i = 0; i < chunks.length; i++) {
+        flat.set(chunks[i], offset);
+        offset += chunks[i].length;
+      }
+      return flat;
+    }
+
+    async function transcribeUtterance(chunks, isFinal, peakRms = 0) {
+      if (isTranscribing || chunks.length === 0 || !audioContext) return;
+      isTranscribing = true;
+
+      try {
+        const rawPcm = flattenChunks(chunks);
+        const pcm16k = resampleTo16k(rawPcm, audioContext.sampleRate);
+        const maxSamples = 16000 * 30;
+        const clippedPcm = pcm16k.length > maxSamples
+          ? pcm16k.subarray(pcm16k.length - maxSamples)
+          : pcm16k;
+
+        const lang = cfgLanguage.value || null;
+        const kw = cfgKeywords.value.trim() || null;
+
+        const result = transcribeAudio(clippedPcm, lang, kw);
+
+        // Display all returned Whistle data
+        rawJsonEl.textContent = JSON.stringify(result, null, 2);
+        statLang.textContent = `Language: ${result.language || 'none'}`;
+        statTtft.textContent = `TTFT: ${result.ttft_ms !== undefined ? result.ttft_ms.toFixed(1) + ' ms' : '-'}`;
+        statTps.textContent = `Speed: ${result.decode_tps !== undefined ? result.decode_tps.toFixed(0) + ' tok/s' : '-'}`;
+        statDuration.textContent = `Duration: ${(clippedPcm.length / 16000).toFixed(1)} s`;
+
+        if (result.words && result.words.length > 0) {
+          wordsContainer.innerHTML = result.words
+            .map(w => `[${w.start.toFixed(2)}s - ${w.end.toFixed(2)}s] ${w.word} (${Math.round(w.probability * 100)}%)`)
+            .join('<br>');
+        }
+
+        const text = (result.text || '').trim();
+        if (text) {
+          const normText = text.toLowerCase().replace(/^[^\w]+|[^\w]+$/g, '');
+          if (SUSPICIOUS_PHRASES.includes(normText) && peakRms > 0 && peakRms < SUSPICIOUS_RMS_THRESHOLD) {
+            logEvent(isFinal ? 'Utterance discarded (suspicious isolated phrase below RMS floor)' : 'Partial read suppressed (suspicious)', {
+              text: text,
+              peakRms: peakRms.toFixed(4),
+              threshold: SUSPICIOUS_RMS_THRESHOLD
+            });
+            if (isFinal) {
+              liveInterimEl.textContent = '(ignored noise)';
+            }
+            return;
+          }
+
+          liveInterimEl.textContent = text;
+          const wordProbs = (result.words || []).map(w =>
+            `${w.word} (${Math.round((w.probability || 0) * 100)}%)`
+          );
+          const avgProb = result.words && result.words.length > 0
+            ? Math.round((result.words.reduce((s, w) => s + (w.probability || 0), 0) / result.words.length) * 100) / 100
+            : undefined;
+
+          logEvent(isFinal ? 'Utterance finalized' : 'Partial non-final read', {
+            text: text,
+            language: result.language,
+            avg_prob: avgProb,
+            words: wordProbs,
+            frames: chunks.length,
+            peakRms: peakRms > 0 ? peakRms.toFixed(4) : undefined,
+            ttft_ms: result.ttft_ms,
+            isFinal: isFinal
+          });
+
+          const lower = text.toLowerCase();
+          if (lower.includes('hi bot') || lower.includes('high bot')) {
+            logEvent('MATCH: Wake phrase "hi bot" detected!');
+            chkHiBot.checked = true;
+          }
+          if (lower.includes('winston')) {
+            logEvent('MATCH: "Winston" detected: playing beep sound');
+            chkWinston.checked = true;
+            playBeep();
+          }
+
+          if (isFinal) {
+            appendTranscriptHistory(text);
+            liveInterimEl.textContent = '(paused)';
+          }
+        }
+      } catch (err) {
+        logEvent('Transcription error:', { message: err.message });
+      } finally {
+        isTranscribing = false;
+      }
+    }
+
+    function processAudioFrame(inputData) {
+      const rms = computeRMS(inputData);
+      const pct = Math.min(100, Math.round((rms / 0.1) * 100));
+      meterFill.style.width = pct + '%';
+      meterVal.textContent = rms.toFixed(4);
+
+      const now = performance.now();
+      const frameDurationMs = (inputData.length / audioContext.sampleRate) * 1000;
+
+      if (rms >= RMS_THRESHOLD) {
+        lastVoiceTime = now;
+        if (!isSpeaking) {
+          isSpeaking = true;
+          utteranceChunks = [];
+          activeSpeechMs = 0;
+          utterancePeakRms = rms;
+          speechStateEl.textContent = 'SPEAKING';
+          speechStateEl.style.color = '#22c55e';
+          logEvent('Speech started, accumulating utterance chunks', { rms: rms.toFixed(4) });
+        } else if (rms > utterancePeakRms) {
+          utterancePeakRms = rms;
+        }
+        activeSpeechMs += frameDurationMs;
+        utteranceChunks.push(new Float32Array(inputData));
+      } else if (isSpeaking) {
+        if (rms > utterancePeakRms) {
+          utterancePeakRms = rms;
+        }
+        utteranceChunks.push(new Float32Array(inputData));
+        const silenceElapsed = now - lastVoiceTime;
+
+        if (silenceElapsed >= SILENCE_LIMIT_MS) {
+          isSpeaking = false;
+          speechStateEl.textContent = 'IDLE';
+          speechStateEl.style.color = '#888';
+          const speechToProcess = utteranceChunks;
+          const totalActiveMs = Math.round(activeSpeechMs);
+          const finalPeakRms = utterancePeakRms;
+          utteranceChunks = [];
+          activeSpeechMs = 0;
+          utterancePeakRms = 0;
+
+          logEvent('Speaker pause reached, evaluating utterance', {
+            silenceElapsedMs: Math.round(silenceElapsed),
+            totalFrames: speechToProcess.length,
+            activeMs: totalActiveMs,
+            peakRms: finalPeakRms.toFixed(4)
+          });
+
+          if (totalActiveMs < MIN_ACTIVE_SPEECH_MS) {
+            logEvent('Utterance discarded (below min active speech threshold)', {
+              activeMs: totalActiveMs,
+              minRequiredMs: MIN_ACTIVE_SPEECH_MS
+            });
+            liveInterimEl.textContent = '(ignored noise)';
+            return;
+          }
+
+          transcribeUtterance(speechToProcess, true, finalPeakRms);
+        }
+      }
+    }
+
+    async function startListening() {
+      if (isListening || !isModelLoaded) return;
+      logEvent('User clicked Start Listening');
+
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        audioContext = new AudioCtx();
+        if (audioContext.state === 'suspended') {
+          await audioContext.resume();
+        }
+
+        mediaStream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            channelCount: 1,
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true
+          }
+        });
+
+        const source = audioContext.createMediaStreamSource(mediaStream);
+        const bufferSize = 4096;
+        scriptProcessor = audioContext.createScriptProcessor(bufferSize, 1, 1);
+
+        utteranceChunks = [];
+        isSpeaking = false;
+
+        scriptProcessor.onaudioprocess = (e) => {
+          if (!isListening) return;
+          const inputData = e.inputBuffer.getChannelData(0);
+          processAudioFrame(inputData);
+        };
+
+        source.connect(scriptProcessor);
+        scriptProcessor.connect(audioContext.destination);
+
+        isListening = true;
+        btnStart.disabled = true;
+        btnStop.disabled = false;
+        statusEl.textContent = 'Status: Listening... Say "hi bot" or "Winston"';
+        logEvent('Microphone capture started at sampleRate:', audioContext.sampleRate);
+
+        // Periodic non-final partial reads every 1000 ms while speaker is active
+        liveProcessTimer = setInterval(() => {
+          if (isSpeaking && utteranceChunks.length > 0 && activeSpeechMs >= MIN_ACTIVE_SPEECH_MS) {
+            transcribeUtterance([...utteranceChunks], false, utterancePeakRms);
+          }
+        }, 1000);
+
+      } catch (err) {
+        logEvent('Failed to start audio listening:', { message: err.message });
+        statusEl.textContent = 'Status: Microphone error: ' + err.message;
+      }
+    }
+
+    async function stopListening() {
+      if (!isListening) return;
+      logEvent('User clicked Stop');
+      isListening = false;
+      isSpeaking = false;
+
+      speechStateEl.textContent = 'IDLE';
+      speechStateEl.style.color = '#888';
+      meterFill.style.width = '0%';
+      meterVal.textContent = '0.0000';
+
+      if (liveProcessTimer) {
+        clearInterval(liveProcessTimer);
+        liveProcessTimer = null;
+      }
+
+      // Process any lingering speech chunks
+      if (utteranceChunks.length > 0) {
+        await transcribeUtterance(utteranceChunks, true);
+        utteranceChunks = [];
+      }
+
+      if (scriptProcessor) {
+        scriptProcessor.disconnect();
+        scriptProcessor = null;
+      }
+
+      if (mediaStream) {
+        mediaStream.getTracks().forEach(t => t.stop());
+        mediaStream = null;
+      }
+
+      if (audioContext && audioContext.state !== 'closed') {
+        await audioContext.close();
+        audioContext = null;
+      }
+
+      statusEl.textContent = 'Status: Stopped';
+      btnStart.disabled = false;
+      btnStop.disabled = true;
+      liveInterimEl.textContent = '(stopped)';
+      logEvent('Listening stopped');
+    }
+
+    btnLoad.addEventListener('click', loadModelWeights);
+    btnStart.addEventListener('click', startListening);
+    btnStop.addEventListener('click', stopListening);
+
+    btnReset.addEventListener('click', () => {
+      chkHiBot.checked = false;
+      chkWinston.checked = false;
+      transcriptHistoryEl.innerHTML = '<div style="color: #666;">(Waiting for completed sentences...)</div>';
+      liveInterimEl.textContent = '(silent)';
+      wordsContainer.textContent = '(no words yet)';
+      rawJsonEl.textContent = '{}';
+      statLang.textContent = 'Language: -';
+      statTtft.textContent = 'TTFT: -';
+      statTps.textContent = 'Speed: -';
+      statDuration.textContent = 'Duration: -';
+      logEvent('State reset');
+    });
+
+    btnTestMic.addEventListener('click', async () => {
+      logEvent('Testing microphone via getUserMedia...');
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        const tracks = stream.getAudioTracks();
+        logEvent('Microphone access granted', {
+          trackCount: tracks.length,
+          trackLabel: tracks[0] ? tracks[0].label : 'none'
+        });
+        tracks.forEach(t => t.stop());
+      } catch (err) {
+        logEvent('Microphone access FAILED', {
+          name: err.name,
+          message: err.message
+        });
+      }
+    });
+  </script>
+</body>
+</html>

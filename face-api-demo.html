@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Face Recognition &amp; Camera Gaze Demo</title>
+  <style>
+    body {
+      font-family: sans-serif;
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background: #181818;
+      color: #eee;
+      box-sizing: border-box;
+      padding: 20px;
+    }
+    h1 {
+      margin-top: 0;
+      font-size: 1.5rem;
+      text-align: center;
+    }
+    #container {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 20px;
+    }
+    #video-wrapper {
+      position: relative;
+      width: 640px;
+      height: 480px;
+      background: #000;
+      border: 2px solid #444;
+      border-radius: 6px;
+      overflow: hidden;
+    }
+    video, canvas {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 640px;
+      height: 480px;
+    }
+    #panel {
+      flex: 1;
+      min-width: 300px;
+      max-width: 480px;
+      background: #242424;
+      padding: 16px;
+      border-radius: 6px;
+      border: 1px solid #333;
+    }
+    .metric {
+      margin: 10px 0;
+      font-family: monospace;
+      font-size: 1rem;
+    }
+    .metric span {
+      font-weight: bold;
+    }
+    .badge {
+      display: inline-block;
+      padding: 4px 8px;
+      border-radius: 4px;
+      font-weight: bold;
+      font-size: 0.95rem;
+    }
+    .badge-yes {
+      background: #1b5e20;
+      color: #a5d6a7;
+    }
+    .badge-no {
+      background: #b71c1c;
+      color: #ffcdd2;
+    }
+    .badge-neutral {
+      background: #424242;
+      color: #bdbdbd;
+    }
+    button, input {
+      font-size: 0.95rem;
+      padding: 8px 12px;
+      border-radius: 4px;
+      border: 1px solid #555;
+      background: #333;
+      color: #fff;
+    }
+    button {
+      cursor: pointer;
+    }
+    button:hover {
+      background: #444;
+    }
+    #known-faces {
+      margin-top: 12px;
+      max-height: 140px;
+      overflow-y: auto;
+      background: #1c1c1c;
+      padding: 8px;
+      border-radius: 4px;
+      font-size: 0.9rem;
+    }
+    .known-item {
+      padding: 4px 0;
+      border-bottom: 1px solid #333;
+    }
+  </style>
+</head>
+<body>
+  <h1>Face Recognition &amp; Camera Gaze Demo</h1>
+
+  <div id="container">
+    <div id="video-wrapper">
+      <video id="video" width="640" height="480" autoplay muted playsinline></video>
+      <canvas id="canvas" width="640" height="480"></canvas>
+    </div>
+
+    <div id="panel">
+      <div id="status" class="metric">Status: <span>Loading models...</span></div>
+      <div class="metric">
+        Looking at camera:
+        <span id="looking-badge" class="badge badge-neutral">UNKNOWN</span>
+      </div>
+      <div class="metric">Symmetry / Yaw: <span id="yaw-metric">-</span></div>
+      <div class="metric">Pitch Ratio: <span id="pitch-metric">-</span></div>
+      <div class="metric">Face Hash: <span id="hash-metric">-</span></div>
+      <div class="metric">Matched Person: <span id="person-metric">None</span></div>
+
+      <hr style="border: 0; border-top: 1px solid #444; margin: 16px 0;">
+
+      <div>
+        <label for="person-name">Enroll Face:</label><br>
+        <div style="display: flex; gap: 8px; margin-top: 6px;">
+          <input type="text" id="person-name" placeholder="Name" style="flex: 1;">
+          <button id="btn-enroll">Save</button>
+        </div>
+      </div>
+
+      <h3 style="margin-top: 16px; margin-bottom: 6px; font-size: 1rem;">Enrolled Faces:</h3>
+      <div id="known-faces">No faces saved yet.</div>
+    </div>
+  </div>
+
+
+  <script src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api/dist/face-api.js"></script>
+  <script>
+    const MODEL_URL = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api/model/';
+    const videoEl = document.getElementById('video');
+    const canvasEl = document.getElementById('canvas');
+    const statusEl = document.querySelector('#status span');
+    const lookingBadge = document.getElementById('looking-badge');
+    const yawMetric = document.getElementById('yaw-metric');
+    const pitchMetric = document.getElementById('pitch-metric');
+    const hashMetric = document.getElementById('hash-metric');
+    const personMetric = document.getElementById('person-metric');
+    const personNameInput = document.getElementById('person-name');
+    const btnEnroll = document.getElementById('btn-enroll');
+    const knownFacesEl = document.getElementById('known-faces');
+
+    let isRunning = false;
+    let latestDescriptor = null;
+    let enrolledFaces = [];
+
+    // Helper: compute simple FNV-1a 32-bit hex hash from 128D float vector
+    function computeFaceHash(descriptor) {
+      let hash = 0x811c9dc5;
+      for (let i = 0; i < descriptor.length; i++) {
+        const val = Math.round(descriptor[i] * 1000);
+        hash ^= (val & 0xff);
+        hash = Math.imul(hash, 0x01000193);
+        hash ^= ((val >> 8) & 0xff);
+        hash = Math.imul(hash, 0x01000193);
+      }
+      return ('00000000' + (hash >>> 0).toString(16)).slice(-8).toUpperCase();
+    }
+
+    // Helper: Euclidean distance between two descriptor vectors
+    function euclideanDistance(d1, d2) {
+      let sum = 0;
+      for (let i = 0; i < d1.length; i++) {
+        const diff = d1[i] - d2[i];
+        sum += diff * diff;
+      }
+      return Math.sqrt(sum);
+    }
+
+    // Check if looking at camera using 68-point facial landmarks
+    function checkLookingAtCamera(landmarks) {
+      const pts = landmarks.positions;
+      const leftOuterEye = pts[36];
+      const rightOuterEye = pts[45];
+      const noseTip = pts[30];
+      const chin = pts[8];
+
+      // Yaw: horizontal distance of nose tip relative to outer eye corners
+      const distLeft = noseTip.x - leftOuterEye.x;
+      const distRight = rightOuterEye.x - noseTip.x;
+      const totalWidth = rightOuterEye.x - leftOuterEye.x;
+
+      if (totalWidth <= 0) {
+        return { isLooking: false, yawRatio: 0, pitchRatio: 0 };
+      }
+
+      // Ideal symmetry ratio is ~1.0
+      const yawRatio = distLeft / (distRight || 0.001);
+
+      // Pitch: vertical distance of nose tip from eye midpoint vs chin
+      const eyeMidY = (leftOuterEye.y + rightOuterEye.y) / 2;
+      const eyeToNose = noseTip.y - eyeMidY;
+      const noseToChin = chin.y - noseTip.y;
+      const pitchRatio = eyeToNose / (noseToChin || 0.001);
+
+      // Facing directly forward criteria
+      const isYawCentered = yawRatio >= 0.75 && yawRatio <= 1.35;
+      const isPitchCentered = pitchRatio >= 0.35 && pitchRatio <= 0.85;
+      const isLooking = isYawCentered && isPitchCentered;
+
+      return { isLooking, yawRatio, pitchRatio };
+    }
+
+    function renderEnrolledFaces() {
+      if (enrolledFaces.length === 0) {
+        knownFacesEl.textContent = 'No faces saved yet.';
+        return;
+      }
+      knownFacesEl.innerHTML = '';
+      enrolledFaces.forEach((f) => {
+        const item = document.createElement('div');
+        item.className = 'known-item';
+        item.textContent = `${f.name} (Hash: #${f.hash})`;
+        knownFacesEl.appendChild(item);
+      });
+    }
+
+    function matchDescriptor(descriptor) {
+      if (enrolledFaces.length === 0) {
+        return null;
+      }
+      let bestMatch = null;
+      let minDistance = 0.6; // face-api threshold for same identity
+
+      for (const face of enrolledFaces) {
+        const dist = euclideanDistance(descriptor, face.descriptor);
+        if (dist < minDistance) {
+          minDistance = dist;
+          bestMatch = { name: face.name, distance: dist.toFixed(3) };
+        }
+      }
+      return bestMatch;
+    }
+
+    btnEnroll.addEventListener('click', () => {
+      const name = personNameInput.value.trim();
+      if (!name) {
+        alert('Please enter a name');
+        return;
+      }
+      if (!latestDescriptor) {
+        alert('No face currently detected to enroll.');
+        return;
+      }
+      const hash = computeFaceHash(latestDescriptor);
+      enrolledFaces.push({
+        name: name,
+        descriptor: Array.from(latestDescriptor),
+        hash: hash
+      });
+      console.log('Enrolled new face:', name, 'hash:', hash);
+      personNameInput.value = '';
+      renderEnrolledFaces();
+    });
+
+    async function initCamera() {
+      console.log('Requesting camera stream');
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { width: 640, height: 480 }
+      });
+      videoEl.srcObject = stream;
+      return new Promise((resolve) => {
+        videoEl.onloadedmetadata = () => {
+          console.log('Camera video stream ready');
+          resolve();
+        };
+      });
+    }
+
+    async function detectFrame() {
+      if (!isRunning) {
+        return;
+      }
+
+      const detection = await faceapi
+        .detectSingleFace(videoEl, new faceapi.TinyFaceDetectorOptions())
+        .withFaceLandmarks()
+        .withFaceDescriptor();
+
+      const ctx = canvasEl.getContext('2d');
+      ctx.clearRect(0, 0, canvasEl.width, canvasEl.height);
+
+      if (detection) {
+        latestDescriptor = detection.descriptor;
+        const hash = computeFaceHash(latestDescriptor);
+        hashMetric.textContent = '#' + hash;
+
+        const gaze = checkLookingAtCamera(detection.landmarks);
+        yawMetric.textContent = gaze.yawRatio.toFixed(2);
+        pitchMetric.textContent = gaze.pitchRatio.toFixed(2);
+
+        if (gaze.isLooking) {
+          lookingBadge.textContent = 'YES';
+          lookingBadge.className = 'badge badge-yes';
+        } else {
+          lookingBadge.textContent = 'NO';
+          lookingBadge.className = 'badge badge-no';
+        }
+
+        const match = matchDescriptor(latestDescriptor);
+        if (match) {
+          personMetric.textContent = `${match.name} (d=${match.distance})`;
+        } else {
+          personMetric.textContent = 'Unknown';
+        }
+
+        // Draw bounding box and landmarks
+        const box = detection.detection.box;
+        ctx.strokeStyle = gaze.isLooking ? '#00e676' : '#ff5252';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(box.x, box.y, box.width, box.height);
+
+        // Draw landmarks
+        ctx.fillStyle = '#00e5ff';
+        detection.landmarks.positions.forEach((pt) => {
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, 2, 0, 2 * Math.PI);
+          ctx.fill();
+        });
+      } else {
+        latestDescriptor = null;
+        lookingBadge.textContent = 'NO FACE';
+        lookingBadge.className = 'badge badge-neutral';
+        yawMetric.textContent = '-';
+        pitchMetric.textContent = '-';
+        hashMetric.textContent = '-';
+        personMetric.textContent = 'None';
+      }
+
+      requestAnimationFrame(detectFrame);
+    }
+
+
+    async function start() {
+      try {
+        console.log('Loading face-api models from:', MODEL_URL);
+        statusEl.textContent = 'Loading models...';
+        await faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL);
+        console.log('TinyFaceDetector model loaded');
+        await faceapi.nets.faceLandmark68Net.loadFromUri(MODEL_URL);
+        console.log('FaceLandmark68 model loaded');
+        await faceapi.nets.faceRecognitionNet.loadFromUri(MODEL_URL);
+        console.log('FaceRecognition model loaded');
+
+        statusEl.textContent = 'Initializing camera...';
+        await initCamera();
+
+        statusEl.textContent = 'Active';
+        console.log('Starting detection loop');
+        isRunning = true;
+        detectFrame();
+      } catch (err) {
+        console.error('Initialization error:', err);
+        statusEl.textContent = `Error: ${err.message}`;
+      }
+    }
+
+    start();
+  </script>
+</body>
+</html>
