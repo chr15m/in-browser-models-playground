@@ -2,7 +2,10 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>Needle On-Device Tool Calling Playground</title>
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+  <meta http-equiv="Pragma" content="no-cache">
+  <meta http-equiv="Expires" content="0">
+  <title>Needle On-Device Tool Calling Playground (v2)</title>
   <style>
     :root {
       --bg-color: #1a1a1a;
@@ -280,7 +283,7 @@
   </style>
 </head>
 <body>
-  <h1>Needle On-Device Tool Calling Playground</h1>
+  <h1>Needle On-Device Tool Calling Playground <span style="font-size:0.9rem;color:#888;">v2 · Cactus 4.2.2</span></h1>
 
   <div class="layout">
     <!-- Left Column: Input and Execution -->
@@ -296,7 +299,7 @@
           </div>
           <button id="btn-load">Load Model</button>
         </div>
-        <div id="status" class="status-bar">Status: Click "Load Model" to initialize WebAssembly.</div>
+        <div id="status" class="status-bar">Status: Initializing...</div>
       </div>
 
       <div class="panel">
@@ -552,55 +555,30 @@
       logEl.scrollTop = logEl.scrollHeight;
     }
 
-    // Dynamic loader for Emscripten needle.js module
-    async function loadNeedleModule(jsUrl, wasmUrl) {
-      logEvent('Loading runtime script: ' + jsUrl);
-      const importUrl = (jsUrl.startsWith('http://') ||
-                         jsUrl.startsWith('https://') ||
-                         jsUrl.startsWith('/') ||
-                         jsUrl.startsWith('./'))
-        ? jsUrl
-        : './' + jsUrl;
-
-      function findFactory(scope) {
-        if (!scope) return null;
-        const candidates = ['createNeedle', 'needle', 'Needle', 'Module'];
-        for (const name of candidates) {
-          if (typeof scope[name] === 'function') return scope[name];
-        }
-        if (typeof scope.default === 'function') return scope.default;
-        if (typeof scope === 'function') return scope;
-        return null;
+    // Load the Cactus Emscripten runtime (cactus.js) as a classic script and
+    // return its createCactus factory. cactus.js resolves cactus.wasm relative
+    // to its own <script> URL, so no path wiring is needed here.
+    function loadCactus(jsUrl) {
+      const url = jsUrl + '?v=4.2.2';
+      if (typeof window.createCactus === 'function') {
+        return Promise.resolve(window.createCactus);
       }
-
-      let createNeedleFn = null;
-      try {
-        const mod = await import(importUrl);
-        createNeedleFn = findFactory(mod) || findFactory(window);
-      } catch (err) {
-        logEvent('ES import failed: ' + err.message);
-      }
-
-      if (typeof createNeedleFn !== 'function') {
-        logEvent('Loading via script tag: ' + jsUrl);
-        createNeedleFn = await new Promise((resolve, reject) => {
-          const script = document.createElement('script');
-          script.src = jsUrl;
-          script.onload = () => {
-            const fn = findFactory(window);
-            if (fn) resolve(fn);
-            else reject(new Error('Needle factory function not found on window'));
-          };
-          script.onerror = () => reject(new Error('Failed to load script tag: ' + jsUrl));
-          document.head.appendChild(script);
-        });
-      }
-
-      logEvent('Instantiating Needle WebAssembly module with wasmUrl: ' + wasmUrl);
-      const instance = await createNeedleFn({
-        locateFile: (path) => path.endsWith('needle.wasm') ? wasmUrl : path
+      logEvent('Loading Cactus runtime: ' + url);
+      return new Promise((resolve, reject) => {
+        const script = document.createElement('script');
+        script.src = url;
+        script.onload = () => {
+          if (typeof window.createCactus === 'function') {
+            resolve(window.createCactus);
+          } else {
+            const found = Object.keys(window).filter(k => /cactus|create|module/i.test(k));
+            reject(new Error('createCactus not found after loading ' + url +
+              ' (window keys: ' + found.join(',') + ')'));
+          }
+        };
+        script.onerror = () => reject(new Error('Failed to load script: ' + url));
+        document.head.appendChild(script);
       });
-      return instance;
     }
 
     // Allocate null-terminated UTF-8 string on WASM heap
@@ -612,11 +590,10 @@
       return ptr;
     }
 
-    // Load model weights and call needle_init
+    // Load model weights and call init
     async function loadSelectedModel() {
       const cactUrl = modelSelect.value;
-      const jsUrl = '../vendor/needle/needle.js';
-      const wasmUrl = '../vendor/needle/needle.wasm';
+      const jsUrl = '../vendor/needle/cactus.js';
 
       btnLoad.disabled = true;
       btnRun.disabled = true;
@@ -624,8 +601,10 @@
 
       try {
         if (!needle) {
-          needle = await loadNeedleModule(jsUrl, wasmUrl);
-          logEvent('WASM runtime engine initialized');
+          const createCactus = await loadCactus(jsUrl);
+          logEvent('Instantiating Cactus WebAssembly module');
+          needle = await createCactus({});
+          logEvent('Cactus runtime engine initialized');
         }
 
         statusEl.textContent = `Status: Fetching model weights (${cactUrl})...`;
@@ -643,28 +622,29 @@
         const ptr = needle._malloc(bytes.length);
         needle.HEAPU8.set(bytes, ptr);
 
-        const loadResult = needle._needle_load(ptr, BigInt(bytes.length));
+        const lastErrFn = needle._cactus_last_error;
+        const loadResult = needle._cactus_load(ptr, BigInt(bytes.length));
         needle._free(ptr);
 
         if (loadResult < 0) {
-          const errPtr = needle._needle_last_error();
+          const errPtr = lastErrFn ? lastErrFn() : 0;
           const errMsg = errPtr ? needle.UTF8ToString(errPtr) : 'unknown error';
-          throw new Error('needle_load failed: ' + errMsg);
+          throw new Error('load failed: ' + errMsg);
         }
 
         // Initialize engine with declared tool schemas
-        statusEl.textContent = 'Status: Compiling grammar and tool schemas (needle_init)...';
+        statusEl.textContent = 'Status: Compiling grammar and tool schemas (init)...';
         const toolsPtr = allocateCString(needle, TOOLS_JSON_STRING);
-        const initResult = needle._needle_init(0, toolsPtr, 0);
+        const initResult = needle._cactus_init(0, toolsPtr, 0);
         needle._free(toolsPtr);
 
         if (initResult < 0) {
-          const errPtr = needle._needle_last_error();
+          const errPtr = lastErrFn ? lastErrFn() : 0;
           const errMsg = errPtr ? needle.UTF8ToString(errPtr) : 'unknown error';
-          throw new Error('needle_init failed: ' + errMsg);
+          throw new Error('init failed: ' + errMsg);
         }
 
-        logEvent('needle_init successful, prefix tokens: ' + initResult);
+        logEvent('cactus_init successful, prefix tokens: ' + initResult);
         isModelLoaded = true;
         currentLoadedModelUrl = cactUrl;
         statusEl.textContent = `Status: Ready! Loaded ${cactUrl.split('/').pop()} (prefix: ${initResult} tokens).`;
@@ -678,7 +658,7 @@
       }
     }
 
-    // Execute tool call via needle_complete
+    // Execute tool call via engine complete
     function runToolCalling(queryText) {
       if (!needle || !isModelLoaded) {
         throw new Error('Model is not loaded');
@@ -689,8 +669,12 @@
       const outPtr = needle._malloc(outCapacity);
 
       try {
-        logEvent('Calling needle_complete for query: ' + queryText);
-        const tokenCount = needle._needle_complete(
+        logEvent('Calling complete for query: ' + queryText);
+        // Each prompt is an independent turn: drop any tool calls the engine
+        // is still waiting on from the previous prompt.
+        needle._cactus_reset();
+        const lastErrFn = needle._cactus_last_error;
+        const tokenCount = needle._cactus_complete(
           inputPtr,
           0,    // no audio PCM
           0,    // 0 samples
@@ -700,9 +684,9 @@
         );
 
         if (tokenCount < 0) {
-          const errPtr = needle._needle_last_error();
+          const errPtr = lastErrFn ? lastErrFn() : 0;
           const err = errPtr ? needle.UTF8ToString(errPtr) : 'unknown error';
-          throw new Error('needle_complete failed: ' + err);
+          throw new Error('complete failed: ' + err);
         }
 
         const jsonString = needle.UTF8ToString(outPtr);
@@ -898,6 +882,10 @@
       switchStateEl.textContent = isOn ? 'ON' : 'OFF';
       switchStateEl.style.color = isOn ? '#22c55e' : '#888';
     });
+
+    // Start loading selected model immediately
+    logEvent('Playground build v2 (Cactus 4.2.2)');
+    loadSelectedModel();
   </script>
 </body>
 </html>

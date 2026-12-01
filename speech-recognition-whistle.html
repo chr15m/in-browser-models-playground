@@ -207,14 +207,14 @@
     <details>
       <summary>Model &amp; Engine Settings</summary>
       <div class="input-row">
-        <label for="cfg-js-url">needle.js URL:</label>
+        <label for="cfg-js-url">Engine JS URL (cactus.js / needle.js):</label>
         <input type="text" id="cfg-js-url"
-          value="../vendor/needle/needle.js">
+          value="../vendor/needle/cactus.js">
       </div>
       <div class="input-row">
-        <label for="cfg-wasm-url">needle.wasm URL:</label>
+        <label for="cfg-wasm-url">Engine WASM URL (cactus.wasm / needle.wasm):</label>
         <input type="text" id="cfg-wasm-url"
-          value="../vendor/needle/needle.wasm">
+          value="../vendor/needle/cactus.wasm">
       </div>
       <div class="input-row">
         <label for="cfg-cact-url">whistle.cact Model URL (~16.9 MB):</label>
@@ -408,7 +408,7 @@ Winston</textarea>
 
       function findFactory(scope) {
         if (!scope) return null;
-        const candidates = ['createNeedle', 'needle', 'Needle', 'Module'];
+        const candidates = ['createCactus', 'createNeedle', 'cactus', 'needle', 'Needle', 'Cactus', 'Module'];
         for (const name of candidates) {
           if (typeof scope[name] === 'function') return scope[name];
         }
@@ -436,8 +436,8 @@ Winston</textarea>
             if (fn) {
               resolve(fn);
             } else {
-              reject(new Error('Needle loader function not found on window. Window keys: ' +
-                Object.keys(window).filter(k => /needle|module/i.test(k)).join(',')));
+              reject(new Error('Engine loader function not found on window. Window keys: ' +
+                Object.keys(window).filter(k => /cactus|needle|module/i.test(k)).join(',')));
             }
           };
           script.onerror = () => reject(new Error('Failed to load script tag: ' + jsUrl));
@@ -445,10 +445,10 @@ Winston</textarea>
         });
       }
 
-      logEvent('Instantiating Needle WebAssembly module with wasmUrl:', wasmUrl);
+      logEvent('Instantiating WebAssembly module with wasmUrl:', wasmUrl);
       const instance = await createNeedleFn({
         locateFile: (path) => {
-          if (path.endsWith('needle.wasm')) {
+          if (path.endsWith('.wasm')) {
             return wasmUrl;
           }
           return path;
@@ -486,13 +486,15 @@ Winston</textarea>
         const ptr = needle._malloc(bytes.length);
         needle.HEAPU8.set(bytes, ptr);
 
-        const loadResult = needle._needle_load(ptr, BigInt(bytes.length));
+        const loadFn = needle._cactus_load || needle._needle_load;
+        const lastErrFn = needle._cactus_last_error || needle._needle_last_error;
+        const loadResult = loadFn(ptr, BigInt(bytes.length));
         needle._free(ptr);
 
         if (loadResult < 0) {
-          const errPtr = needle._needle_last_error();
+          const errPtr = lastErrFn ? lastErrFn() : 0;
           const errMsg = errPtr ? needle.UTF8ToString(errPtr) : 'unknown error';
-          throw new Error('needle_load failed: ' + errMsg);
+          throw new Error('load failed: ' + errMsg);
         }
 
         isModelLoaded = true;
@@ -541,8 +543,11 @@ Winston</textarea>
         needle.HEAPU8.set(kwBytes, kwPtr);
       }
 
+      const transcribeFn = needle._cactus_transcribe || needle._needle_transcribe;
+      const lastErrFn = needle._cactus_last_error || needle._needle_last_error;
+
       try {
-        const tokenCount = needle._needle_transcribe(
+        const tokenCount = transcribeFn(
           pcmPtr,
           samples,
           langPtr,
@@ -553,7 +558,7 @@ Winston</textarea>
         );
 
         if (tokenCount < 0) {
-          const errPtr = needle._needle_last_error();
+          const errPtr = lastErrFn ? lastErrFn() : 0;
           const err = errPtr ? needle.UTF8ToString(errPtr) : 'unknown error';
           throw new Error(`Transcription failed: ${err}`);
         }
