@@ -7,87 +7,109 @@
   <meta http-equiv="Expires" content="0">
   <title>Speech Recognition Demo - Whistle (WASM)</title>
   <style>
+    :root {
+      --bg-color: #1a1a1a;
+      --card-bg: #242424;
+      --card-border: #333;
+      --accent: #2563eb;
+      --text: #eee;
+      --text-dim: #aaa;
+    }
     body {
-      font-family: sans-serif;
-      margin: 24px;
-      background: #181818;
-      color: #eee;
-    }
-    h1 {
-      margin-top: 0;
-      font-size: 1.5rem;
-    }
-    #status {
-      font-family: monospace;
-      margin-bottom: 16px;
-      color: #aaa;
-    }
-    #config-panel {
-      margin-bottom: 16px;
-      padding: 12px;
-      background: #202020;
-      border: 1px solid #333;
-      border-radius: 6px;
-      max-width: 650px;
-      font-size: 0.9rem;
-    }
-    #config-panel details summary {
-      cursor: pointer;
-      font-weight: bold;
-      color: #90caf9;
-      margin-bottom: 8px;
-    }
-    .input-row {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      margin: 0;
+      padding: 20px;
+      min-height: 100vh;
+      box-sizing: border-box;
       display: flex;
       flex-direction: column;
-      margin-bottom: 8px;
+      justify-content: center;
+      background-color: var(--bg-color);
+      color: var(--text);
+      transition: background-color 0.4s ease;
     }
-    .input-row label {
-      font-size: 0.8rem;
-      color: #aaa;
-      margin-bottom: 2px;
+    #loader-screen {
+      position: fixed;
+      inset: 0;
+      background-color: var(--bg-color);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 18px;
+      z-index: 9999;
     }
-    .input-row input, .input-row select, .input-row textarea {
-      padding: 6px;
-      background: #121212;
-      border: 1px solid #444;
-      color: #eee;
-      border-radius: 4px;
+    .spinner {
+      width: 48px;
+      height: 48px;
+      border: 4px solid #333;
+      border-top-color: var(--accent);
+      border-radius: 50%;
+      animation: spin 0.9s linear infinite;
+    }
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+    .status-bar {
       font-family: monospace;
-      font-size: 0.85rem;
+      font-size: 0.95rem;
+      color: var(--text-dim);
+      text-align: center;
     }
-    #controls {
-      margin-bottom: 20px;
+    .container {
+      width: 100%;
+      max-width: 860px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .panel {
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
+      border-radius: 8px;
+      padding: 16px;
+      box-sizing: border-box;
     }
     button {
-      padding: 8px 16px;
-      font-size: 1rem;
-      margin-right: 8px;
-      margin-bottom: 6px;
+      padding: 8px 18px;
       background: #333;
       color: #fff;
       border: 1px solid #555;
       border-radius: 4px;
+      font-size: 0.95rem;
       cursor: pointer;
     }
     button:hover:not(:disabled) {
       background: #444;
     }
     button:disabled {
-      opacity: 0.5;
+      opacity: 0.4;
       cursor: not-allowed;
     }
+    button.primary {
+      background: var(--accent);
+      border-color: #1d4ed8;
+    }
+    button.primary:hover:not(:disabled) {
+      background: #1d4ed8;
+    }
+    .controls-row {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-bottom: 12px;
+    }
     .meter-container {
-      margin: 14px 0;
-      max-width: 650px;
+      margin-top: 0;
     }
     .meter-bar {
       width: 100%;
       height: 12px;
-      background: #2a2a2a;
+      background: #181818;
       border-radius: 4px;
       overflow: hidden;
-      border: 1px solid #444;
+      border: 1px solid #333;
     }
     .meter-fill {
       height: 100%;
@@ -95,24 +117,16 @@
       background: #22c55e;
       transition: width 0.05s linear;
     }
-    .result-box {
-      margin-top: 20px;
-      padding: 16px;
-      background: #242424;
-      border: 1px solid #333;
-      border-radius: 6px;
-      max-width: 650px;
-    }
     .checkbox-row {
       display: flex;
       align-items: center;
       gap: 10px;
-      font-size: 1.1rem;
+      font-size: 1rem;
       margin-bottom: 12px;
     }
     .checkbox-row input[type="checkbox"] {
-      width: 22px;
-      height: 22px;
+      width: 20px;
+      height: 20px;
       cursor: pointer;
     }
     #transcript-history {
@@ -122,7 +136,7 @@
       background: #121212;
       padding: 8px 10px;
       border-radius: 4px;
-      border: 1px solid #2e2e2e;
+      border: 1px solid #2a2a2a;
       margin-bottom: 8px;
     }
     .transcript-entry {
@@ -153,7 +167,7 @@
     }
     #words-container {
       margin-top: 8px;
-      max-height: 120px;
+      max-height: 100px;
       overflow-y: auto;
       font-family: monospace;
       font-size: 0.8rem;
@@ -163,186 +177,125 @@
       padding: 6px 8px;
       color: #81d4fa;
     }
-    #raw-json {
-      margin-top: 8px;
-      max-height: 140px;
-      overflow-y: auto;
-      font-family: monospace;
-      font-size: 0.75rem;
-      background: #0d1117;
-      border: 1px solid #30363d;
-      border-radius: 4px;
-      padding: 6px 8px;
-      color: #58a6ff;
-      white-space: pre-wrap;
-      word-break: break-all;
-    }
-    #log-container {
-      margin-top: 20px;
-      max-width: 700px;
-    }
-    #log-container h3 {
-      margin: 0 0 6px 0;
-      font-size: 1rem;
-    }
     #log {
-      font-family: monospace;
-      font-size: 0.85rem;
-      background: #101010;
-      border: 1px solid #333;
-      border-radius: 4px;
-      padding: 10px;
-      height: 180px;
+      height: 140px;
       overflow-y: auto;
-      color: #cfd8dc;
+      font-family: monospace;
+      font-size: 0.8rem;
+      background: #121212;
+      border: 1px solid #2a2a2a;
+      border-radius: 4px;
+      padding: 8px;
+      color: #ccc;
       white-space: pre-wrap;
     }
   </style>
 </head>
 <body>
-  <h1>Speech Recognition Demo - Whistle (WASM)</h1>
-  <div id="status">Status: Waiting to load Whistle model...</div>
-
-  <div id="config-panel">
-    <details>
-      <summary>Model &amp; Engine Settings</summary>
-      <div class="input-row">
-        <label for="cfg-js-url">Engine JS URL (cactus.js / needle.js):</label>
-        <input type="text" id="cfg-js-url"
-          value="../vendor/needle/cactus.js">
-      </div>
-      <div class="input-row">
-        <label for="cfg-wasm-url">Engine WASM URL (cactus.wasm / needle.wasm):</label>
-        <input type="text" id="cfg-wasm-url"
-          value="../vendor/needle/cactus.wasm">
-      </div>
-      <div class="input-row">
-        <label for="cfg-cact-url">whistle.cact Model URL (~16.9 MB):</label>
-        <input type="text" id="cfg-cact-url"
-          value="../vendor/needle/whistle.cact">
-      </div>
-      <div class="input-row">
-        <label for="cfg-language">Language:</label>
-        <select id="cfg-language">
-          <option value="">Auto-detect</option>
-          <option value="en" selected>English (en)</option>
-          <option value="de">German (de)</option>
-          <option value="fr">French (fr)</option>
-          <option value="es">Spanish (es)</option>
-          <option value="it">Italian (it)</option>
-          <option value="nl">Dutch (nl)</option>
-          <option value="pl">Polish (pl)</option>
-        </select>
-      </div>
-      <div class="input-row">
-        <label for="cfg-keywords">Keywords (one per line, for biasing):</label>
-        <textarea id="cfg-keywords" rows="3">hi bot
-hello bot
-Winston</textarea>
-      </div>
-    </details>
+  <!-- Fullscreen Loading Spinner Overlay -->
+  <div id="loader-screen">
+    <div class="spinner"></div>
+    <div id="status" class="status-bar">Loading Whistle model (~16.9 MB)...</div>
   </div>
 
-  <div id="controls">
-    <button id="btn-load">Load Whistle Model</button>
-    <button id="btn-start" disabled>Start Listening</button>
-    <button id="btn-stop" disabled>Stop</button>
-    <button id="btn-reset">Reset State</button>
-    <button id="btn-test-mic">Test Microphone</button>
-  </div>
+  <!-- Main Content (Front and Center) -->
+  <div id="main-content" class="container" style="display: none;">
+    <!-- Controls & Audio Meter -->
+    <div class="panel">
+      <div id="controls-row" class="controls-row" style="display: none;">
+        <button id="btn-start" class="primary">Start Listening</button>
+      </div>
 
-  <div class="meter-container">
-    <div style="font-size: 0.9rem; margin-bottom: 4px;">
-      Audio Energy (RMS): <span id="meter-val">0.0000</span>
-      <span id="speech-state" style="margin-left: 12px; font-weight: bold; color: #888;">
-        IDLE
-      </span>
-    </div>
-    <div class="meter-bar">
-      <div id="meter-fill" class="meter-fill"></div>
-    </div>
-  </div>
-
-  <div class="result-box">
-    <div style="display: flex; gap: 20px; flex-wrap: wrap;">
-      <label class="checkbox-row">
-        <input type="checkbox" id="chk-hi-bot" disabled>
-        <span>&quot;Hi bot&quot; detected</span>
-      </label>
-      <label class="checkbox-row">
-        <input type="checkbox" id="chk-winston" disabled>
-        <span>&quot;Winston&quot; detected</span>
-      </label>
+      <div class="meter-container">
+        <div style="font-size: 0.85rem; margin-bottom: 6px; color: var(--text-dim);">
+          Audio Energy (RMS): <span id="meter-val" style="color: var(--text); font-family: monospace;">0.0000</span>
+          <span id="speech-state" style="margin-left: 12px; font-weight: bold; color: #888;">
+            IDLE
+          </span>
+        </div>
+        <div class="meter-bar">
+          <div id="meter-fill" class="meter-fill"></div>
+        </div>
+      </div>
     </div>
 
-    <div style="font-size: 0.9rem; color: #888; margin-bottom: 4px;">
-      Finalized Transcript History:
-    </div>
-    <div id="transcript-history">
-      <div style="color: #666;">(Waiting for completed sentences...)</div>
+    <!-- Speech Results -->
+    <div class="panel">
+      <div style="display: flex; gap: 20px; flex-wrap: wrap;">
+        <label class="checkbox-row">
+          <input type="checkbox" id="chk-hi-bot" disabled>
+          <span>&quot;Hi bot&quot; detected</span>
+        </label>
+        <label class="checkbox-row">
+          <input type="checkbox" id="chk-winston" disabled>
+          <span>&quot;Winston&quot; detected</span>
+        </label>
+      </div>
+
+      <div style="font-size: 0.85rem; color: #888; margin-bottom: 4px;">
+        Finalized Transcript History:
+      </div>
+      <div id="transcript-history">
+        <div style="color: #666;">(Waiting for completed sentences...)</div>
+      </div>
+
+      <div style="font-size: 0.85rem; color: #888; margin-bottom: 4px; margin-top: 8px;">
+        Live Non-Final Partial Read (inter-word pause):
+      </div>
+      <div id="live-interim">(silent)</div>
+
+      <div class="stats-row">
+        <span id="stat-lang">Language: -</span>
+        <span id="stat-ttft">TTFT: -</span>
+        <span id="stat-tps">Speed: -</span>
+        <span id="stat-duration">Duration: -</span>
+      </div>
+
+      <div style="font-size: 0.8rem; color: #888; margin-top: 10px; margin-bottom: 2px;">
+        Word Timestamps (Latest Inference):
+      </div>
+      <div id="words-container">(no words yet)</div>
     </div>
 
-    <div style="font-size: 0.9rem; color: #888; margin-bottom: 4px; margin-top: 8px;">
-      Live Non-Final Partial Read (~1s interval):
+    <!-- Event Log -->
+    <div class="panel">
+      <div id="log"></div>
     </div>
-    <div id="live-interim">(silent)</div>
-
-    <div class="stats-row">
-      <span id="stat-lang">Language: -</span>
-      <span id="stat-ttft">TTFT: -</span>
-      <span id="stat-tps">Speed: -</span>
-      <span id="stat-duration">Duration: -</span>
-    </div>
-
-    <div style="font-size: 0.8rem; color: #888; margin-top: 10px; margin-bottom: 2px;">
-      Word Timestamps (Latest Inference):
-    </div>
-    <div id="words-container">(no words yet)</div>
-
-    <div style="font-size: 0.8rem; color: #888; margin-top: 10px; margin-bottom: 2px;">
-      Raw Returned Whistle JSON:
-    </div>
-    <div id="raw-json">{}</div>
-  </div>
-
-  <div id="log-container">
-    <h3>Diagnostics &amp; Event Log:</h3>
-    <div id="log"></div>
   </div>
 
   <script>
+    const loaderScreen = document.getElementById('loader-screen');
+    const mainContent = document.getElementById('main-content');
     const statusEl = document.getElementById('status');
     const transcriptHistoryEl = document.getElementById('transcript-history');
     const liveInterimEl = document.getElementById('live-interim');
     const chkHiBot = document.getElementById('chk-hi-bot');
     const chkWinston = document.getElementById('chk-winston');
-    const btnLoad = document.getElementById('btn-load');
+    const controlsRow = document.getElementById('controls-row');
     const btnStart = document.getElementById('btn-start');
-    const btnStop = document.getElementById('btn-stop');
-    const btnReset = document.getElementById('btn-reset');
-    const btnTestMic = document.getElementById('btn-test-mic');
     const logEl = document.getElementById('log');
 
     const meterFill = document.getElementById('meter-fill');
     const meterVal = document.getElementById('meter-val');
     const speechStateEl = document.getElementById('speech-state');
 
-    const cfgJsUrl = document.getElementById('cfg-js-url');
-    const cfgWasmUrl = document.getElementById('cfg-wasm-url');
-    const cfgCactUrl = document.getElementById('cfg-cact-url');
-    const cfgLanguage = document.getElementById('cfg-language');
-    const cfgKeywords = document.getElementById('cfg-keywords');
+    const JS_URL = '../vendor/needle/cactus.js';
+    const WASM_URL = '../vendor/needle/cactus.wasm';
+    const CACT_URL = '../vendor/needle/whistle.cact';
+    const DEFAULT_LANG = 'en';
+    const DEFAULT_KEYWORDS = 'hi bot\nhello bot\nWinston';
 
     const statLang = document.getElementById('stat-lang');
     const statTtft = document.getElementById('stat-ttft');
     const statTps = document.getElementById('stat-tps');
     const statDuration = document.getElementById('stat-duration');
     const wordsContainer = document.getElementById('words-container');
-    const rawJsonEl = document.getElementById('raw-json');
 
     const RMS_THRESHOLD = 0.05;
     const SILENCE_LIMIT_MS = 850;
     const MIN_ACTIVE_SPEECH_MS = 120;
+    const INTER_WORD_PAUSE_MS = 140;
+    const MIN_PARTIAL_INTERVAL_MS = 250;
     const SUSPICIOUS_RMS_THRESHOLD = 0.06;
     const SUSPICIOUS_PHRASES = ['thank you', 'bye', 'thanks for watching'];
 
@@ -359,7 +312,10 @@ Winston</textarea>
     let utteranceChunks = [];
     let activeSpeechMs = 0;
     let utterancePeakRms = 0;
-    let liveProcessTimer = null;
+    let lastPartialTime = 0;
+    let lastPartialChunkCount = 0;
+    let lastAcceptedSentence = '';
+    let hasTriggeredWinstonInUtterance = false;
     let isTranscribing = false;
 
     function logEvent(msg, data) {
@@ -458,22 +414,17 @@ Winston</textarea>
     }
 
     async function loadModelWeights() {
-      const cactUrl = cfgCactUrl.value.trim();
-      const jsUrl = cfgJsUrl.value.trim();
-      const wasmUrl = cfgWasmUrl.value.trim();
-
-      statusEl.textContent = 'Status: Initializing WASM engine...';
-      btnLoad.disabled = true;
+      statusEl.textContent = 'Initializing WASM engine...';
 
       try {
         if (!needle) {
-          needle = await loadNeedleModule(jsUrl, wasmUrl);
+          needle = await loadNeedleModule(JS_URL, WASM_URL);
           logEvent('Needle WASM runtime initialized');
         }
 
-        statusEl.textContent = 'Status: Fetching model weights (~16.9 MB)...';
-        logEvent('Fetching Whistle model weights from:', cactUrl);
-        const resp = await fetch(cactUrl);
+        statusEl.textContent = 'Fetching Whistle model weights (~16.9 MB)...';
+        logEvent('Fetching Whistle model weights from:', CACT_URL);
+        const resp = await fetch(CACT_URL);
         if (!resp.ok) {
           throw new Error(`Failed to fetch model (${resp.status} ${resp.statusText})`);
         }
@@ -482,7 +433,7 @@ Winston</textarea>
         const bytes = new Uint8Array(buffer);
         logEvent('Model weights downloaded, size in bytes:', bytes.length);
 
-        statusEl.textContent = 'Status: Loading weights into engine memory...';
+        statusEl.textContent = 'Loading weights into engine memory...';
         const ptr = needle._malloc(bytes.length);
         needle.HEAPU8.set(bytes, ptr);
 
@@ -498,14 +449,20 @@ Winston</textarea>
         }
 
         isModelLoaded = true;
-        statusEl.textContent = 'Status: Whistle model loaded and ready!';
+        statusEl.textContent = 'Whistle model loaded and ready!';
         logEvent('Whistle model loaded successfully');
-        btnStart.disabled = false;
-        btnLoad.textContent = 'Model Loaded';
+
+        loaderScreen.style.display = 'none';
+        mainContent.style.display = 'flex';
+
+        try {
+          await startListening();
+        } catch (micErr) {
+          logEvent('Automatic microphone start failed:', { message: micErr.message });
+        }
       } catch (err) {
         logEvent('Model load error:', { message: err.message });
-        statusEl.textContent = 'Status: Load failed: ' + err.message;
-        btnLoad.disabled = false;
+        statusEl.textContent = 'Load failed: ' + err.message;
       }
     }
 
@@ -639,13 +596,12 @@ Winston</textarea>
           ? pcm16k.subarray(pcm16k.length - maxSamples)
           : pcm16k;
 
-        const lang = cfgLanguage.value || null;
-        const kw = cfgKeywords.value.trim() || null;
+        const lang = DEFAULT_LANG;
+        const kw = DEFAULT_KEYWORDS;
 
         const result = transcribeAudio(clippedPcm, lang, kw);
 
         // Display all returned Whistle data
-        rawJsonEl.textContent = JSON.stringify(result, null, 2);
         statLang.textContent = `Language: ${result.language || 'none'}`;
         statTtft.textContent = `TTFT: ${result.ttft_ms !== undefined ? result.ttft_ms.toFixed(1) + ' ms' : '-'}`;
         statTps.textContent = `Speed: ${result.decode_tps !== undefined ? result.decode_tps.toFixed(0) + ' tok/s' : '-'}`;
@@ -666,7 +622,7 @@ Winston</textarea>
               peakRms: peakRms.toFixed(4),
               threshold: SUSPICIOUS_RMS_THRESHOLD
             });
-            if (isFinal) {
+            if (isFinal && !lastAcceptedSentence) {
               liveInterimEl.textContent = '(ignored noise)';
             }
             return;
@@ -696,15 +652,16 @@ Winston</textarea>
             logEvent('MATCH: Wake phrase "hi bot" detected!');
             chkHiBot.checked = true;
           }
-          if (lower.includes('winston')) {
+          if (lower.includes('winston') && !hasTriggeredWinstonInUtterance) {
+            hasTriggeredWinstonInUtterance = true;
             logEvent('MATCH: "Winston" detected: playing beep sound');
             chkWinston.checked = true;
             playBeep();
           }
 
           if (isFinal) {
+            lastAcceptedSentence = text;
             appendTranscriptHistory(text);
-            liveInterimEl.textContent = '(paused)';
           }
         }
       } catch (err) {
@@ -730,6 +687,7 @@ Winston</textarea>
           utteranceChunks = [];
           activeSpeechMs = 0;
           utterancePeakRms = rms;
+          hasTriggeredWinstonInUtterance = false;
           speechStateEl.textContent = 'SPEAKING';
           speechStateEl.style.color = '#22c55e';
           logEvent('Speech started, accumulating utterance chunks', { rms: rms.toFixed(4) });
@@ -745,6 +703,17 @@ Winston</textarea>
         utteranceChunks.push(new Float32Array(inputData));
         const silenceElapsed = now - lastVoiceTime;
 
+        // Trigger partial transcription during acoustic dips between words
+        if (silenceElapsed >= INTER_WORD_PAUSE_MS &&
+            !isTranscribing &&
+            activeSpeechMs >= MIN_ACTIVE_SPEECH_MS &&
+            (now - lastPartialTime) >= MIN_PARTIAL_INTERVAL_MS &&
+            utteranceChunks.length > lastPartialChunkCount) {
+          lastPartialTime = now;
+          lastPartialChunkCount = utteranceChunks.length;
+          transcribeUtterance([...utteranceChunks], false, utterancePeakRms);
+        }
+
         if (silenceElapsed >= SILENCE_LIMIT_MS) {
           isSpeaking = false;
           speechStateEl.textContent = 'IDLE';
@@ -752,6 +721,8 @@ Winston</textarea>
           const speechToProcess = utteranceChunks;
           const totalActiveMs = Math.round(activeSpeechMs);
           const finalPeakRms = utterancePeakRms;
+          lastPartialTime = 0;
+          lastPartialChunkCount = 0;
           utteranceChunks = [];
           activeSpeechMs = 0;
           utterancePeakRms = 0;
@@ -764,22 +735,27 @@ Winston</textarea>
           });
 
           if (totalActiveMs < MIN_ACTIVE_SPEECH_MS) {
+            hasTriggeredWinstonInUtterance = false;
             logEvent('Utterance discarded (below min active speech threshold)', {
               activeMs: totalActiveMs,
               minRequiredMs: MIN_ACTIVE_SPEECH_MS
             });
-            liveInterimEl.textContent = '(ignored noise)';
+            if (!lastAcceptedSentence) {
+              liveInterimEl.textContent = '(ignored noise)';
+            }
             return;
           }
 
-          transcribeUtterance(speechToProcess, true, finalPeakRms);
+          transcribeUtterance(speechToProcess, true, finalPeakRms).finally(() => {
+            hasTriggeredWinstonInUtterance = false;
+          });
         }
       }
     }
 
     async function startListening() {
       if (isListening || !isModelLoaded) return;
-      logEvent('User clicked Start Listening');
+      logEvent('Starting audio listening...');
 
       try {
         const AudioCtx = window.AudioContext || window.webkitAudioContext;
@@ -814,21 +790,16 @@ Winston</textarea>
         scriptProcessor.connect(audioContext.destination);
 
         isListening = true;
-        btnStart.disabled = true;
-        btnStop.disabled = false;
+        controlsRow.style.display = 'none';
         statusEl.textContent = 'Status: Listening... Say "hi bot" or "Winston"';
         logEvent('Microphone capture started at sampleRate:', audioContext.sampleRate);
-
-        // Periodic non-final partial reads every 1000 ms while speaker is active
-        liveProcessTimer = setInterval(() => {
-          if (isSpeaking && utteranceChunks.length > 0 && activeSpeechMs >= MIN_ACTIVE_SPEECH_MS) {
-            transcribeUtterance([...utteranceChunks], false, utterancePeakRms);
-          }
-        }, 1000);
 
       } catch (err) {
         logEvent('Failed to start audio listening:', { message: err.message });
         statusEl.textContent = 'Status: Microphone error: ' + err.message;
+        controlsRow.style.display = 'flex';
+        btnStart.disabled = false;
+        throw err;
       }
     }
 
@@ -843,10 +814,9 @@ Winston</textarea>
       meterFill.style.width = '0%';
       meterVal.textContent = '0.0000';
 
-      if (liveProcessTimer) {
-        clearInterval(liveProcessTimer);
-        liveProcessTimer = null;
-      }
+      lastPartialTime = 0;
+      lastPartialChunkCount = 0;
+      hasTriggeredWinstonInUtterance = false;
 
       // Process any lingering speech chunks
       if (utteranceChunks.length > 0) {
@@ -870,47 +840,20 @@ Winston</textarea>
       }
 
       statusEl.textContent = 'Status: Stopped';
+      controlsRow.style.display = 'flex';
       btnStart.disabled = false;
-      btnStop.disabled = true;
-      liveInterimEl.textContent = '(stopped)';
+      if (!lastAcceptedSentence) {
+        liveInterimEl.textContent = '(stopped)';
+      }
       logEvent('Listening stopped');
     }
 
-    btnLoad.addEventListener('click', loadModelWeights);
-    btnStart.addEventListener('click', startListening);
-    btnStop.addEventListener('click', stopListening);
-
-    btnReset.addEventListener('click', () => {
-      chkHiBot.checked = false;
-      chkWinston.checked = false;
-      transcriptHistoryEl.innerHTML = '<div style="color: #666;">(Waiting for completed sentences...)</div>';
-      liveInterimEl.textContent = '(silent)';
-      wordsContainer.textContent = '(no words yet)';
-      rawJsonEl.textContent = '{}';
-      statLang.textContent = 'Language: -';
-      statTtft.textContent = 'TTFT: -';
-      statTps.textContent = 'Speed: -';
-      statDuration.textContent = 'Duration: -';
-      logEvent('State reset');
+    btnStart.addEventListener('click', () => {
+      startListening().catch(() => {});
     });
 
-    btnTestMic.addEventListener('click', async () => {
-      logEvent('Testing microphone via getUserMedia...');
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        const tracks = stream.getAudioTracks();
-        logEvent('Microphone access granted', {
-          trackCount: tracks.length,
-          trackLabel: tracks[0] ? tracks[0].label : 'none'
-        });
-        tracks.forEach(t => t.stop());
-      } catch (err) {
-        logEvent('Microphone access FAILED', {
-          name: err.name,
-          message: err.message
-        });
-      }
-    });
+    // Start loading Whistle model immediately
+    loadModelWeights();
   </script>
 </body>
 </html>
