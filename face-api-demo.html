@@ -80,7 +80,7 @@
       background: #424242;
       color: #bdbdbd;
     }
-    button, input {
+    button, input, select {
       font-size: 0.95rem;
       padding: 8px 12px;
       border-radius: 4px;
@@ -119,6 +119,10 @@
     </div>
 
     <div id="panel">
+      <div style="margin-bottom: 12px;">
+        <label for="camera-select" style="font-size: 0.95rem;">Camera:</label><br>
+        <select id="camera-select" style="width: 100%; margin-top: 6px;"></select>
+      </div>
       <div id="status" class="metric">Status: <span>Loading models...</span></div>
       <div class="metric">
         Looking at camera:
@@ -159,10 +163,12 @@
     const personNameInput = document.getElementById('person-name');
     const btnEnroll = document.getElementById('btn-enroll');
     const knownFacesEl = document.getElementById('known-faces');
+    const cameraSelect = document.getElementById('camera-select');
 
     let isRunning = false;
     let latestDescriptor = null;
     let enrolledFaces = [];
+    let currentStream = null;
 
     // Helper: compute simple FNV-1a 32-bit hex hash from 128D float vector
     function computeFaceHash(descriptor) {
@@ -273,11 +279,19 @@
       renderEnrolledFaces();
     });
 
-    async function initCamera() {
-      console.log('Requesting camera stream');
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { width: 640, height: 480 }
-      });
+    async function initCamera(deviceId) {
+      console.log('Requesting camera stream',
+        deviceId ? `for device: ${deviceId}` : '');
+      if (currentStream) {
+        currentStream.getTracks().forEach((track) => track.stop());
+      }
+      const constraints = {
+        video: deviceId
+          ? { deviceId: { exact: deviceId }, width: 640, height: 480 }
+          : { width: 640, height: 480 }
+      };
+      const stream = await navigator.mediaDevices.getUserMedia(constraints);
+      currentStream = stream;
       videoEl.srcObject = stream;
       return new Promise((resolve) => {
         videoEl.onloadedmetadata = () => {
@@ -286,6 +300,38 @@
         };
       });
     }
+
+    async function populateCameraList() {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const videoDevices = devices.filter((d) => d.kind === 'videoinput');
+      cameraSelect.innerHTML = '';
+      videoDevices.forEach((device, index) => {
+        const option = document.createElement('option');
+        option.value = device.deviceId;
+        option.textContent = device.label || `Camera ${index + 1}`;
+        cameraSelect.appendChild(option);
+      });
+      if (currentStream) {
+        const currentTrack = currentStream.getVideoTracks()[0];
+        if (currentTrack) {
+          const settings = currentTrack.getSettings();
+          if (settings.deviceId) {
+            cameraSelect.value = settings.deviceId;
+          }
+        }
+      }
+    }
+
+    cameraSelect.addEventListener('change', async () => {
+      const selectedDeviceId = cameraSelect.value;
+      console.log('Switching camera to deviceId:', selectedDeviceId);
+      try {
+        await initCamera(selectedDeviceId);
+      } catch (err) {
+        console.error('Error switching camera:', err);
+        statusEl.textContent = `Error switching camera: ${err.message}`;
+      }
+    });
 
     async function detectFrame() {
       if (!isRunning) {
@@ -364,6 +410,12 @@
 
         statusEl.textContent = 'Initializing camera...';
         await initCamera();
+        await populateCameraList();
+        if (navigator.mediaDevices.addEventListener) {
+          navigator.mediaDevices.addEventListener(
+            'devicechange', populateCameraList
+          );
+        }
 
         statusEl.textContent = 'Active';
         console.log('Starting detection loop');
