@@ -18,7 +18,7 @@
     body {
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       margin: 0;
-      padding: 20px;
+      padding: 84px 20px 20px;
       min-height: 100vh;
       box-sizing: border-box;
       display: flex;
@@ -120,14 +120,25 @@
     .checkbox-row {
       display: flex;
       align-items: center;
-      gap: 10px;
-      font-size: 1rem;
+      gap: 12px;
+      font-size: 1.35rem;
+      font-weight: 600;
+      color: #777;
       margin-bottom: 12px;
+      transition: color 0.2s ease;
+    }
+    .checkbox-row:has(input:checked) {
+      color: #22c55e;
     }
     .checkbox-row input[type="checkbox"] {
-      width: 20px;
-      height: 20px;
-      cursor: pointer;
+      width: 26px;
+      height: 26px;
+      accent-color: #22c55e;
+      cursor: default;
+      pointer-events: none;
+    }
+    .checkbox-row input[type="checkbox"]:checked + span {
+      color: #22c55e;
     }
     #transcript-history {
       max-height: 140px;
@@ -145,16 +156,36 @@
       color: #b0bec5;
       font-size: 0.85rem;
     }
+    #top-banner {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      min-height: 64px;
+      background: rgba(26, 26, 26, 0.95);
+      border-bottom: 1px solid #333;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 10px 24px;
+      box-sizing: border-box;
+      z-index: 100;
+      backdrop-filter: blur(6px);
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+    }
     #live-interim {
-      font-family: monospace;
-      padding: 8px;
-      background: #141b14;
-      border: 1px dashed #2e7d32;
-      border-radius: 4px;
-      min-height: 28px;
-      color: #76ff03;
+      font-size: 2.4rem;
+      font-weight: 600;
+      text-align: center;
       word-break: break-word;
-      font-size: 0.95rem;
+      color: #777;
+      transition: color 0.15s ease;
+    }
+    #live-interim.partial {
+      color: #facc15;
+    }
+    #live-interim.final {
+      color: #22c55e;
     }
     .stats-row {
       margin-top: 10px;
@@ -167,10 +198,12 @@
     }
     #words-container {
       margin-top: 8px;
-      max-height: 100px;
+      height: 180px;
+      box-sizing: border-box;
       overflow-y: auto;
       font-family: monospace;
       font-size: 0.8rem;
+      line-height: 1.4;
       background: #141414;
       border: 1px solid #282828;
       border-radius: 4px;
@@ -200,49 +233,34 @@
 
   <!-- Main Content (Front and Center) -->
   <div id="main-content" class="container" style="display: none;">
-    <!-- Controls & Audio Meter -->
-    <div class="panel">
-      <div id="controls-row" class="controls-row" style="display: none;">
-        <button id="btn-start" class="primary">Start Listening</button>
-      </div>
+    <div id="top-banner">
+      <div id="live-interim">(silent)</div>
+    </div>
 
-      <div class="meter-container">
-        <div style="font-size: 0.85rem; margin-bottom: 6px; color: var(--text-dim);">
-          Audio Energy (RMS): <span id="meter-val" style="color: var(--text); font-family: monospace;">0.0000</span>
-          <span id="speech-state" style="margin-left: 12px; font-weight: bold; color: #888;">
-            IDLE
-          </span>
-        </div>
-        <div class="meter-bar">
-          <div id="meter-fill" class="meter-fill"></div>
-        </div>
-      </div>
+    <!-- Controls & Audio Meter -->
+    <div id="controls-row" class="controls-row" style="display: none;">
+      <button id="btn-start" class="primary">Start Listening</button>
+    </div>
+    <div class="meter-bar">
+      <div id="meter-fill" class="meter-fill"></div>
     </div>
 
     <!-- Speech Results -->
     <div class="panel">
-      <div style="display: flex; gap: 20px; flex-wrap: wrap;">
+      <div style="display: flex; gap: 32px; flex-wrap: wrap; justify-content: center; margin-bottom: 8px;">
         <label class="checkbox-row">
-          <input type="checkbox" id="chk-hi-bot" disabled>
+          <input type="checkbox" id="chk-hi-bot" tabindex="-1">
           <span>&quot;Hi bot&quot; detected</span>
         </label>
         <label class="checkbox-row">
-          <input type="checkbox" id="chk-winston" disabled>
+          <input type="checkbox" id="chk-winston" tabindex="-1">
           <span>&quot;Winston&quot; detected</span>
         </label>
       </div>
 
-      <div style="font-size: 0.85rem; color: #888; margin-bottom: 4px;">
-        Finalized Transcript History:
-      </div>
       <div id="transcript-history">
         <div style="color: #666;">(Waiting for completed sentences...)</div>
       </div>
-
-      <div style="font-size: 0.85rem; color: #888; margin-bottom: 4px; margin-top: 8px;">
-        Live Non-Final Partial Read (inter-word pause):
-      </div>
-      <div id="live-interim">(silent)</div>
 
       <div class="stats-row">
         <span id="stat-lang">Language: -</span>
@@ -251,9 +269,6 @@
         <span id="stat-duration">Duration: -</span>
       </div>
 
-      <div style="font-size: 0.8rem; color: #888; margin-top: 10px; margin-bottom: 2px;">
-        Word Timestamps (Latest Inference):
-      </div>
       <div id="words-container">(no words yet)</div>
     </div>
 
@@ -623,12 +638,14 @@
               threshold: SUSPICIOUS_RMS_THRESHOLD
             });
             if (isFinal && !lastAcceptedSentence) {
+              liveInterimEl.className = '';
               liveInterimEl.textContent = '(ignored noise)';
             }
             return;
           }
 
           liveInterimEl.textContent = text;
+          liveInterimEl.className = isFinal ? 'final' : 'partial';
           const wordProbs = (result.words || []).map(w =>
             `${w.word} (${Math.round((w.probability || 0) * 100)}%)`
           );
@@ -675,7 +692,7 @@
       const rms = computeRMS(inputData);
       const pct = Math.min(100, Math.round((rms / 0.1) * 100));
       meterFill.style.width = pct + '%';
-      meterVal.textContent = rms.toFixed(4);
+      if (meterVal) meterVal.textContent = rms.toFixed(4);
 
       const now = performance.now();
       const frameDurationMs = (inputData.length / audioContext.sampleRate) * 1000;
@@ -688,8 +705,11 @@
           activeSpeechMs = 0;
           utterancePeakRms = rms;
           hasTriggeredWinstonInUtterance = false;
-          speechStateEl.textContent = 'SPEAKING';
-          speechStateEl.style.color = '#22c55e';
+          chkWinston.checked = false;
+          if (speechStateEl) {
+            speechStateEl.textContent = 'SPEAKING';
+            speechStateEl.style.color = '#22c55e';
+          }
           logEvent('Speech started, accumulating utterance chunks', { rms: rms.toFixed(4) });
         } else if (rms > utterancePeakRms) {
           utterancePeakRms = rms;
@@ -716,8 +736,10 @@
 
         if (silenceElapsed >= SILENCE_LIMIT_MS) {
           isSpeaking = false;
-          speechStateEl.textContent = 'IDLE';
-          speechStateEl.style.color = '#888';
+          if (speechStateEl) {
+            speechStateEl.textContent = 'IDLE';
+            speechStateEl.style.color = '#888';
+          }
           const speechToProcess = utteranceChunks;
           const totalActiveMs = Math.round(activeSpeechMs);
           const finalPeakRms = utterancePeakRms;
@@ -741,6 +763,7 @@
               minRequiredMs: MIN_ACTIVE_SPEECH_MS
             });
             if (!lastAcceptedSentence) {
+              liveInterimEl.className = '';
               liveInterimEl.textContent = '(ignored noise)';
             }
             return;
@@ -809,10 +832,12 @@
       isListening = false;
       isSpeaking = false;
 
-      speechStateEl.textContent = 'IDLE';
-      speechStateEl.style.color = '#888';
+      if (speechStateEl) {
+        speechStateEl.textContent = 'IDLE';
+        speechStateEl.style.color = '#888';
+      }
       meterFill.style.width = '0%';
-      meterVal.textContent = '0.0000';
+      if (meterVal) meterVal.textContent = '0.0000';
 
       lastPartialTime = 0;
       lastPartialChunkCount = 0;
@@ -843,6 +868,7 @@
       controlsRow.style.display = 'flex';
       btnStart.disabled = false;
       if (!lastAcceptedSentence) {
+        liveInterimEl.className = '';
         liveInterimEl.textContent = '(stopped)';
       }
       logEvent('Listening stopped');
